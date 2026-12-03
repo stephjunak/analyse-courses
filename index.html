@@ -113,6 +113,8 @@
   }
   .ligne-nonalim{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:12.5px;color:var(--ink);cursor:pointer}
   .ligne-nonalim input{width:16px;height:16px;flex:none;cursor:pointer}
+  .hors-perso{display:block;font-size:11px;font-weight:400;color:var(--ink-soft);white-space:nowrap}
+  .puce-perso{display:inline-block;margin-left:4px;padding:1px 6px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--ink-soft);white-space:nowrap}
   .perso-champs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;width:100%}
   .perso-champs label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--ink-soft)}
   .perso-champs input{width:auto}
@@ -213,7 +215,7 @@
     <!-- SOUS-VUE DÉTAIL -->
     <div id="sous-vue-detail" style="display:none">
       <div class="barre-actions">
-        <span class="tot-ligne">Filtré : <b id="tot-filtre">–</b> · <span id="nb-filtre">0</span> ligne(s)</span>
+        <span class="tot-ligne">Filtré : <b id="tot-filtre">–</b> · <span id="nb-filtre">0</span> ligne(s) · hors perso <b id="tot-filtre-hp">–</b></span>
         <button class="btn" onclick="ouvrirFormAjout()">+ Ajouter</button>
       </div>
 
@@ -247,7 +249,7 @@
     <!-- SOUS-VUE TICKETS -->
     <div id="sous-vue-tickets">
       <div class="barre-actions">
-        <span class="tot-ligne"><b id="tot-tickets">–</b> · <span id="nb-tickets">0</span> ticket(s)</span>
+        <span class="tot-ligne"><b id="tot-tickets">–</b> · <span id="nb-tickets">0</span> ticket(s) · hors perso <b id="tot-tickets-hp">–</b></span>
         <button class="btn" onclick="ouvrirFormTicket()">+ Ticket</button>
       </div>
 
@@ -390,6 +392,7 @@
         <div>Total dépenses partagées : <b id="bc-total">0,00 €</b></div>
         <div>Part de chacun (÷ 2) : <b id="bc-part">0,00 €</b></div>
         <div>Payé par Stéphanie : <b id="bc-paye-s">0,00 €</b> · Payé par Frédéric : <b id="bc-paye-f">0,00 €</b></div>
+        <div id="bc-ligne-perso" style="display:none">Achats perso payés par l'autre : <b id="bc-perso"></b></div>
         <div id="bc-ligne-ajust" style="display:none">Ajustements personnels : <b id="bc-ajust"></b></div>
       </div>
       <div class="bc-virement" id="bc-virement">—</div>
@@ -434,6 +437,9 @@
     <div class="champ"><span>Catégorie</span><select id="m-cat"></select></div>
     <div class="champ"><span>Article</span><input type="text" id="m-article" autocomplete="off"></div>
     <div class="champ"><span>Montant (€)</span><input type="number" id="m-montant" step="0.01" inputmode="decimal"></div>
+    <div class="champ"><span>Achat perso (non partagé)</span>
+      <select id="m-perso"><option value="">Non, achat partagé</option><option value="Stéphanie">Perso Stéphanie</option><option value="Frédéric">Perso Frédéric</option></select>
+    </div>
     <div class="champ"><span>Qui a payé</span>
       <select id="m-payepar"><option value="Stéphanie">Stéphanie</option><option value="Frédéric">Frédéric</option></select>
       <span class="indice" id="m-payepar-indice" style="display:none">Se modifie sur le ticket (onglet Dépenses &gt; Tickets).</span>
@@ -570,6 +576,15 @@ function stylePuce(cat){
          "color:color-mix(in srgb," + c + " 72%, #1a2233)";
 }
 
+/* Total des achats perso d'une liste de lignes. */
+function sommePerso(ls){
+  return ls.reduce(function(s,l){ return s + (l.perso ? l.montant : 0); }, 0);
+}
+/* Mention affichée à côté d'un article marqué perso. */
+function marquePerso(l){
+  return l.perso ? " <span class=\"puce-perso\">perso " + (l.perso === "Frédéric" ? "F" : "S") + "</span>" : "";
+}
+
 /* Couleurs du camembert vu par payeur : Frédéric en bleu nuit (accent de
    l'app), Stéphanie en rose foncé (couleur de la catégorie Protéines). */
 var COULEURS_PAYEUR = {"Stéphanie": "oklch(0.52 0.15 355)", "Frédéric": "oklch(0.34 0.075 262)"};
@@ -616,6 +631,7 @@ function versChamps(o){
     article:   {stringValue: o.article},
     montant:   {doubleValue: Number(o.montant)},
     source:    {stringValue: o.source || "manuel"},
+    perso:     {stringValue: o.perso || ""},
     ticketId:  {stringValue: o.ticketId || ""},
     supprime:  {booleanValue: !!o.supprime},
     creeLe:    {stringValue: o.creeLe || new Date().toISOString()}
@@ -651,6 +667,7 @@ function depuisDoc(d){
     article: valChamp(f.article) || "",
     montant: Number(valChamp(f.montant) || 0),
     source: valChamp(f.source) || "",
+    perso: valChamp(f.perso) || "",   // "" = partagé, sinon à qui est l'achat
     ticketId: valChamp(f.ticketId) || "",
     supprime: valChamp(f.supprime) === true,
     creeLe: valChamp(f.creeLe) || ""
@@ -732,6 +749,9 @@ function ajouter(o){
 function modifier(id, o){
   // updateMask obligatoire : sans lui, un PATCH remplace TOUT le document
   var champs = ["date","magasin","categorie","article","montant","source","ticketId","supprime"];
+  // « perso » n'entre dans le masque que s'il est fourni : les modifications qui
+  // l'ignorent (date / magasin d'un ticket...) ne doivent pas l'effacer.
+  if(o.perso !== undefined) champs.push("perso");
   var mask = champs.map(function(c){ return "updateMask.fieldPaths=" + c; }).join("&");
   var body = {fields:{}};
   var complet = versChamps(o);
@@ -991,7 +1011,7 @@ function rendreDepenses(){
       "<td>" + fmtDate(l.date) + "</td>" +
       "<td>" + echap(l.magasin) + "</td>" +
       "<td><span class=\"puce\" style=\"" + stylePuce(l.categorie) + "\">" + echap(l.categorie) + "</span></td>" +
-      "<td>" + echap(l.article) + "</td>" +
+      "<td>" + echap(l.article) + marquePerso(l) + "</td>" +
       "<td class=\"montant" + neg + "\">" + euros(l.montant) + "</td>" +
     "</tr>";
   }).join("");
@@ -1002,6 +1022,7 @@ function rendreDepenses(){
   document.getElementById("depenses-vide").style.display = f.length ? "none" : "block";
   var total = f.reduce(function(s,l){ return s + l.montant; }, 0);
   document.getElementById("tot-filtre").textContent = euros(total);
+  document.getElementById("tot-filtre-hp").textContent = euros(total - sommePerso(f));
   document.getElementById("nb-filtre").textContent = f.length;
 }
 function fmtDate(s){
@@ -1048,6 +1069,7 @@ function rendreTickets(){
     v.style.display = "block";
     v.textContent = "La collection « tickets » n'est pas encore autorisée côté Firestore. Ajoute la règle et recharge la page.";
     document.getElementById("tot-tickets").textContent = "–";
+    document.getElementById("tot-tickets-hp").textContent = "–";
     document.getElementById("nb-tickets").textContent = "0";
     return;
   }
@@ -1056,19 +1078,21 @@ function rendreTickets(){
     var lignesTk = lignes.filter(function(l){ return l.ticketId === t.id; })
       .sort(function(a,b){ return a.article.localeCompare(b.article, "fr"); });
     var ouvert = ticketOuvert === t.id;
+    var persoTk = sommePerso(lignesTk);
     var rangee =
       "<tr class=\"tk-ligne" + (t.pointe ? " tk-pointe" : "") + (ouvert ? " ouvert" : "") + "\" data-id=\"" + t.id + "\">" +
         "<td class=\"tk-check\"><input type=\"checkbox\" data-pointe=\"" + t.id + "\"" + (t.pointe ? " checked" : "") + "></td>" +
         "<td>" + fmtDate(t.date) + "</td>" +
         "<td>" + echap(t.magasin) + (t.note ? " <span class=\"note tk-note\" style=\"margin:0\" title=\"" + echap(t.note) + "\">· " + echap(t.note) + "</span>" : "") + "</td>" +
         "<td class=\"tk-paye\">" + ((t.payePar || "Stéphanie") === "Frédéric" ? "F" : "S") + "</td>" +
-        "<td class=\"montant\">" + euros(t.total) + "</td>" +
+        "<td class=\"montant\">" + euros(t.total) +
+          (persoTk ? "<span class=\"hors-perso\">hors perso " + euros(t.total - persoTk) + "</span>" : "") + "</td>" +
       "</tr>";
     if(ouvert){
       var corps = lignesTk.length
         ? lignesTk.map(function(l){
             return "<tr><td><span class=\"puce\" style=\"" + stylePuce(l.categorie) + "\">" + echap(l.categorie) + "</span></td>" +
-              "<td>" + echap(l.article) + "</td>" +
+              "<td>" + echap(l.article) + marquePerso(l) + "</td>" +
               "<td class=\"montant" + (l.montant < 0 ? " neg" : "") + "\">" + euros(l.montant) + "</td></tr>";
           }).join("")
         : "<tr><td colspan=\"3\" class=\"vide\" style=\"padding:14px\">Aucune ligne rattachée à ce ticket.</td></tr>";
@@ -1079,6 +1103,8 @@ function rendreTickets(){
       rangee += "<tr class=\"tk-detail\"><td colspan=\"5\"><table><tbody>" + noteRow + corps +
         "<tr><td></td><td style=\"text-align:right;color:var(--ink-soft)\">Somme des lignes</td>" +
         "<td class=\"montant\" style=\"color:var(--ink-soft)\">" + euros(sommeTk) + "</td></tr>" +
+        (persoTk ? "<tr><td></td><td style=\"text-align:right;color:var(--ink-soft)\">Hors perso</td>" +
+          "<td class=\"montant\" style=\"color:var(--ink-soft)\">" + euros(sommeTk - persoTk) + "</td></tr>" : "") +
         "<tr><td colspan=\"3\" style=\"text-align:right\">" +
         "<button class=\"btn ghost\" data-edit-ticket=\"" + t.id + "\" style=\"font-size:12.5px;padding:6px 10px\">Modifier ce ticket</button></td></tr>" +
         "</tbody></table></td></tr>";
@@ -1105,6 +1131,10 @@ function rendreTickets(){
   document.getElementById("tickets-vide").style.display = f.length ? "none" : "block";
   var total = f.reduce(function(s,t){ return s + t.total; }, 0);
   document.getElementById("tot-tickets").textContent = euros(total);
+  var persoAffiche = f.reduce(function(s,t){
+    return s + sommePerso(lignes.filter(function(l){ return l.ticketId === t.id; }));
+  }, 0);
+  document.getElementById("tot-tickets-hp").textContent = euros(total - persoAffiche);
   document.getElementById("nb-tickets").textContent = f.length;
 }
 
@@ -1409,10 +1439,22 @@ function coursesParPayeurPourMois(mois){
   lignes.forEach(function(l){
     if(moisDe(l.date) !== mois) return;
     if(l.montant <= 0) return;
+    if(l.perso) return;   // achat perso : hors partage, voir persoDuPourMois
     var k = payeParTicket[l.ticketId] || "Stéphanie";
     tot[k] = (tot[k] || 0) + l.montant;
   });
   return tot;
+}
+/* Achats perso payés par l'autre sur un mois : remboursés en entier. Positif =
+   Stéphanie doit à Frédéric, négatif = l'inverse. */
+function persoDuPourMois(mois){
+  var payeParTicket = {};
+  tickets.forEach(function(t){ payeParTicket[t.id] = t.payePar || "Stéphanie"; });
+  return lignes.reduce(function(du, l){
+    if(moisDe(l.date) !== mois || !l.perso || l.montant <= 0) return du;
+    if(l.perso === (payeParTicket[l.ticketId] || "Stéphanie")) return du;
+    return du + (l.perso === "Stéphanie" ? l.montant : -l.montant);
+  }, 0);
 }
 /* Montant effectif d'un poste : calculé pour un poste auto (Courses),
    saisi tel quel sinon. */
@@ -1622,9 +1664,10 @@ function calculerBudget(o){
     var m = Number(a.montant) || 0;
     ajustS += a.quiDoit === "Stéphanie" ? m : -m;
   });
-  var net = baseS + ajustS;
+  var persoS = persoDuPourMois(o.mois);
+  var net = baseS + ajustS + persoS;
   var sens = net > 0.005 ? "S→F" : (net < -0.005 ? "F→S" : "rien");
-  return {total:total, part:part, payeS:payeS, payeF:payeF, ajustS:ajustS, net:net, sens:sens, montant:Math.abs(net)};
+  return {total:total, part:part, payeS:payeS, payeF:payeF, ajustS:ajustS, persoS:persoS, net:net, sens:sens, montant:Math.abs(net)};
 }
 
 function recalculerBudget(){
@@ -1633,6 +1676,10 @@ function recalculerBudget(){
   document.getElementById("bc-part").textContent = euros(c.part);
   document.getElementById("bc-paye-s").textContent = euros(c.payeS);
   document.getElementById("bc-paye-f").textContent = euros(c.payeF);
+  var lignePerso = document.getElementById("bc-ligne-perso");
+  lignePerso.style.display = Math.abs(c.persoS) > 0.004 ? "" : "none";
+  document.getElementById("bc-perso").textContent = c.persoS > 0
+    ? "Stéphanie rembourse " + euros(c.persoS) : "Frédéric rembourse " + euros(-c.persoS);
   var ligneAjust = document.getElementById("bc-ligne-ajust");
   if(Math.abs(c.ajustS) > 0.004){
     ligneAjust.style.display = "";
@@ -1736,6 +1783,7 @@ function agregats(){
   var totMois = {};      // totMois[mois] = somme toutes catégories
   moisSet.forEach(function(m){ parMoisCat[m] = {}; totMois[m] = 0; });
   lignes.forEach(function(l){
+    if(l.perso) return;   // la Synthèse est toujours hors achats perso
     var m = moisDe(l.date);
     if(!parMoisCat[m]) return;
     parMoisCat[m][l.categorie] = (parMoisCat[m][l.categorie] || 0) + l.montant;
@@ -1753,6 +1801,7 @@ function rendreSynthese(){
 
   var note = document.getElementById("note-bilan");
   var prefixe = exclureNonAlim ? "Non alimentaire exclu (« " + NON_ALIMENTAIRE.join(" », « ") + " »). " : "";
+  prefixe += "Hors achats perso. ";
   note.textContent = prefixe +
     "Moyenne journalière : total divisé par le nombre de jours entre la première dépense enregistrée et aujourd'hui. " +
     "Moyenne mensuelle : cette moyenne journalière × 30,417 (nombre moyen de jours par mois), même base." +
@@ -1866,6 +1915,7 @@ function libellePeriode(){
    (utile aux 3 dimensions du camembert, pas seulement à la vue Catégorie). */
 function lignesPourCamembert(){
   return lignesPeriode().filter(function(l){
+    if(l.perso) return false;
     return !(exclureNonAlim && NON_ALIMENTAIRE.indexOf(l.categorie) !== -1);
   });
 }
@@ -1979,6 +2029,7 @@ function fenetreJours(){
   // courte que l'étendue réelle des données).
   var dates = lignes.filter(function(l){
     if(exclureNonAlim && NON_ALIMENTAIRE.indexOf(l.categorie) !== -1) return false;
+    if(l.perso) return false;
     return !!l.date;
   }).map(function(l){ return l.date; }).sort();
   if(!dates.length) return 0;
@@ -2045,6 +2096,7 @@ function ouvrirFormAjout(){
   document.getElementById("m-cat").value = "Fruits et légumes";
   document.getElementById("m-article").value = "";
   document.getElementById("m-montant").value = "";
+  document.getElementById("m-perso").value = "";
   document.getElementById("m-payepar").value = "Stéphanie";
   document.getElementById("m-payepar").disabled = false;
   document.getElementById("m-payepar-indice").style.display = "none";
@@ -2064,6 +2116,7 @@ function ouvrirFormModif(id){
   document.getElementById("m-cat").value = l.categorie;
   document.getElementById("m-article").value = l.article;
   document.getElementById("m-montant").value = l.montant;
+  document.getElementById("m-perso").value = l.perso || "";
   var tkPaye = tickets.filter(function(x){ return x.id === l.ticketId; })[0];
   document.getElementById("m-payepar").value = (tkPaye && tkPaye.payePar) || "Stéphanie";
   document.getElementById("m-payepar").disabled = true;
@@ -2082,6 +2135,7 @@ function lireModale(){
     categorie: document.getElementById("m-cat").value,
     article: document.getElementById("m-article").value.trim(),
     montant: parseFloat(document.getElementById("m-montant").value.replace(",",".")),
+    perso: document.getElementById("m-perso").value,
     payePar: document.getElementById("m-payepar").value
   };
 }

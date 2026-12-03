@@ -514,13 +514,13 @@ var BASE_BC = "https://firestore.googleapis.com/v1/projects/" + FB_PROJECT +
  * ------------------------------------------------------------------ */
 var CATEGORIES = [
   "Protéines","Fruits et légumes","Produits secs","Conserves","Fromage/Crèmerie",
-  "Épicerie/Condiments","Plats Préparés","Café","Eau","Pain","Droguerie/Hygiène",
-  "Snacking","Dessert","Alcool","Boisson","Non catégorisé"
+  "Épicerie/Condiments","Plats Préparés","Café","Eau","Pain","Hygiène/Entretien",
+  "Snacking","Dessert","Alcool","Boisson","Droguerie","Non catégorisé"
 ];
 /* Catégorie attribuée automatiquement à un ticket ajouté sans détail (bouton
    « + Ticket »), pour que le total reste juste tant qu'il n'est pas détaillé. */
 var CATEGORIE_NON_DETAILLEE = "Non catégorisé";
-var NON_ALIMENTAIRE = ["Droguerie/Hygiène"];
+var NON_ALIMENTAIRE = ["Hygiène/Entretien","Droguerie"];
 /* Postes fixes du Budget couple, pré-remplis chaque mois (décochables si le
    poste ne s'applique pas ce mois-ci, ex. Engie payé un mois sur deux).
    Un nouveau mois reprend montant, payé par et case cochée du dernier mois
@@ -561,11 +561,12 @@ var COULEURS = {
   "Café":               "oklch(0.40 0.06 55)",
   "Eau":                "oklch(0.78 0.10 245)",
   "Pain":               "oklch(0.68 0.10 65)",
-  "Droguerie/Hygiène":  "oklch(0.75 0.07 190)",
+  "Hygiène/Entretien":  "oklch(0.75 0.07 190)",
   "Snacking":           "oklch(0.70 0.11 30)",
   "Dessert":            "oklch(0.72 0.13 340)",
   "Alcool":             "oklch(0.42 0.11 15)",
   "Boisson":            "oklch(0.48 0.13 275)",
+  "Droguerie":          "oklch(0.60 0.09 120)",
   "Non catégorisé":     "oklch(0.62 0 0)"
 };
 /* Pastille de catégorie : la couleur mélangée à du blanc pour le fond, à
